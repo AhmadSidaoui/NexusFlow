@@ -1,0 +1,46 @@
+export const fallbackNodes = [
+  {
+    id: 1,
+    label: "Passport",
+    type: "Owned document",
+    x: 21,
+    y: 48,
+    icon: "FileBadge",
+    startUnlocked: true,
+    acquired: true,
+    summary: "Your first verified identity anchor. It can unlock identity workflows and travel steps.",
+    details: ["Photo identity", "Government issued", "Travel credential"],
+    requires: [],
+  },
+  {
+    id: 2,
+    label: "Pictures",
+    type: "Application asset",
+    x: 36,
+    y: 22,
+    icon: "Camera",
+    startUnlocked: true,
+    acquired: true,
+    summary: "Passport-style photos used in applications that need a current visual identity.",
+    details: ["Recent", "Correct dimensions", "Clear facial image"],
+    requires: [],
+  },
+  {
+    id: 4,
+    label: "Driver's License",
+    type: "Unlockable document",
+    x: 67,
+    y: 52,
+    icon: "IdCard",
+    startUnlocked: false,
+    acquired: false,
+    summary: "Unlocked once your passport and pictures are ready. Click it when orange to acquire it.",
+    details: ["Driving eligibility", "Photo ID", "Local licensing"],
+    requires: [1, 2],
+  },
+];
+
+export const fallbackLinks = [
+  { source: 1, target: 4, label: "required for" },
+  { source: 2, target: 4, label: "required for" },
+];
