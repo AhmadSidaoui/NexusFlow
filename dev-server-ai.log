@@ -1,0 +1,43 @@
+
+> dev
+> concurrently "npm:dev:api" "npm:dev:web"
+
+[dev:api] 
+[dev:api] > dev:api
+[dev:api] > node server/index.js
+[dev:api] 
+[dev:web] 
+[dev:web] > dev:web
+[dev:web] > vite --host 127.0.0.1
+[dev:web] 
+[dev:web] Port 5173 is in use, trying another one...
+[dev:web] Port 5174 is in use, trying another one...
+[dev:web] Port 5175 is in use, trying another one...
+[dev:web] 
+[dev:web]   [32m[1mVITE[22m v6.4.2[39m  [2mready in [0m[1m820[22m[2m[0m ms[22m
+[dev:web] 
+[dev:web]   [32m➜[39m  [1mLocal[22m:   [36mhttp://127.0.0.1:[1m5176[22m/[39m
+[dev:api] node:events:497
+[dev:api]       throw er; // Unhandled 'error' event
+[dev:api]       ^
+[dev:api] 
+[dev:api] Error: listen EADDRINUSE: address already in use 127.0.0.1:5176
+[dev:api]     at Server.setupListenHandle [as _listen2] (node:net:1940:16)
+[dev:api]     at listenInCluster (node:net:1997:12)
+[dev:api]     at node:net:2206:7
+[dev:api]     at process.processTicksAndRejections (node:internal/process/task_queues:90:21)
+[dev:api] Emitted 'error' event on Server instance at:
+[dev:api]     at emitErrorNT (node:net:1976:8)
+[dev:api]     at process.processTicksAndRejections (node:internal/process/task_queues:90:21) {
+[dev:api]   code: 'EADDRINUSE',
+[dev:api]   errno: -4091,
+[dev:api]   syscall: 'listen',
+[dev:api]   address: '127.0.0.1',
+[dev:api]   port: 5176
+[dev:api] }
+[dev:api] 
+[dev:api] Node.js v22.20.0
+[dev:api] npm run dev:api exited with code 1
+[dev:web] [2m15:14:09[22m [36m[1m[vite][22m[39m [32m.env changed, restarting server...[39m
+[dev:web] [2m15:14:09[22m [36m[1m[vite][22m[39m [32m.env changed, restarting server...[39m
+[dev:web] [2m15:14:09[22m [36m[1m[vite][22m[39m server restarted.

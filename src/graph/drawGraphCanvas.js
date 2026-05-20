@@ -1,27 +1,34 @@
-import { getClusterColor, getTypeKey, NODE_RADIUS } from "./graphCanvasUtils";
+import {
+  getClusterBoundsFromGroup,
+  getClusterColor,
+  getClusterGroups,
+  NODE_RADIUS,
+} from "./graphCanvasUtils";
+
+function getResolvedClusterColor(type, group) {
+  const allNodesOwned =
+    group.length > 0 && group.every((node) => node.status === "owned" || node.acquired);
+
+  if (allNodesOwned) {
+    return {
+      fill: "rgba(74, 222, 128, 0.18)",
+      stroke: "rgba(134, 239, 172, 0.65)",
+      text: "rgba(187, 247, 208, 0.96)",
+    };
+  }
+
+  return getClusterColor(type);
+}
 
 function drawTypeClusters(context, simNodes, view) {
-  const groups = new Map();
-  for (const node of simNodes) {
-    const type = getTypeKey(node);
-    const group = groups.get(type) || [];
-    group.push(node);
-    groups.set(type, group);
-  }
+  const groups = getClusterGroups(simNodes);
 
   context.textAlign = "center";
   context.textBaseline = "middle";
 
   for (const [type, group] of groups) {
-    const minX = Math.min(...group.map((node) => node.x));
-    const maxX = Math.max(...group.map((node) => node.x));
-    const minY = Math.min(...group.map((node) => node.y));
-    const maxY = Math.max(...group.map((node) => node.y));
-    const cx = (minX + maxX) / 2;
-    const cy = (minY + maxY) / 2;
-    const rx = Math.max(78, (maxX - minX) / 2 + 70);
-    const ry = Math.max(54, (maxY - minY) / 2 + 48);
-    const color = getClusterColor(type);
+    const { cx, cy, rx, ry } = getClusterBoundsFromGroup(type, group);
+    const color = getResolvedClusterColor(type, group);
 
     context.beginPath();
     context.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
@@ -50,31 +57,92 @@ function getConnectedToHover(hoveredId, links) {
   return connectedToHover;
 }
 
-function drawLinks(context, sim, hoveredId, connectedToHover, view) {
+function drawLinkPulse(context, source, target, index, pulseTime, active, dimmed, bothAcquired, view) {
+  const dx = target.x - source.x;
+  const dy = target.y - source.y;
+  const distance = Math.hypot(dx, dy);
+  if (distance < 1) return;
+
+  const progress = (pulseTime * (bothAcquired ? 0.00022 : 0.00034) + index * 0.19) % 1;
+  const pulseLength = bothAcquired
+    ? Math.min(76, Math.max(34, distance * 0.32))
+    : Math.min(54, Math.max(24, distance * 0.22));
+  const halfPulse = pulseLength / distance / 2;
+  const startT = Math.max(0, progress - halfPulse);
+  const endT = Math.min(1, progress + halfPulse);
+  if (endT <= startT) return;
+
+  const startX = source.x + dx * startT;
+  const startY = source.y + dy * startT;
+  const endX = source.x + dx * endT;
+  const endY = source.y + dy * endT;
+  const gradient = context.createLinearGradient(startX, startY, endX, endY);
+
+  gradient.addColorStop(0, bothAcquired ? "rgba(66, 245, 155, 0)" : "rgba(125, 211, 252, 0)");
+  gradient.addColorStop(
+    0.5,
+    bothAcquired
+      ? active
+        ? "rgba(210, 255, 226, 0.95)"
+        : "rgba(102, 255, 166, 0.78)"
+      : active
+        ? "rgba(255, 255, 255, 0.82)"
+        : "rgba(125, 211, 252, 0.62)",
+  );
+  gradient.addColorStop(1, bothAcquired ? "rgba(66, 245, 155, 0)" : "rgba(125, 211, 252, 0)");
+
+  context.beginPath();
+  context.moveTo(startX, startY);
+  context.lineTo(endX, endY);
+  context.strokeStyle = gradient;
+  context.lineWidth = (bothAcquired ? (active ? 3.1 : 2.2) : active ? 2.6 : 1.9) / view.scale;
+  context.globalAlpha = dimmed ? 0.18 : 1;
+  context.stroke();
+}
+
+function drawLinks(context, sim, hoveredId, connectedToHover, view, pulseTime) {
   context.lineCap = "round";
 
-  for (const link of sim.links) {
+  sim.links.forEach((link, index) => {
     const source = sim.nodes.get(link.source);
     const target = sim.nodes.get(link.target);
-    if (!source || !target) continue;
+    if (!source || !target) return;
 
     const active = hoveredId
       ? link.source === hoveredId ||
         link.target === hoveredId ||
         (connectedToHover.has(link.source) && connectedToHover.has(link.target))
       : false;
+    const dimmed = Boolean(hoveredId && !active);
+    const bothAcquired = source.acquired && target.acquired;
 
     context.beginPath();
     context.moveTo(source.x, source.y);
     context.lineTo(target.x, target.y);
-    context.strokeStyle = active ? "rgba(166,166,176,0.48)" : "rgba(104,105,112,0.30)";
-    context.lineWidth = active ? 1.15 / view.scale : 0.72 / view.scale;
-    context.globalAlpha = hoveredId && !active ? 0.22 : 1;
+    context.strokeStyle = bothAcquired
+      ? active
+        ? "rgba(66,245,155,0.72)"
+        : "rgba(66,245,155,0.42)"
+      : active
+        ? "rgba(166,166,176,0.48)"
+        : "rgba(104,105,112,0.30)";
+    context.lineWidth = bothAcquired
+      ? active
+        ? 1.7 / view.scale
+        : 1.05 / view.scale
+      : active
+        ? 1.15 / view.scale
+        : 0.72 / view.scale;
+    context.globalAlpha = dimmed ? 0.22 : 1;
     context.stroke();
-  }
+
+    drawLinkPulse(context, source, target, index, pulseTime, active, dimmed, bothAcquired, view);
+  });
+
+  context.globalAlpha = 1;
 }
 
-function drawNodes(context, simNodes, selectedId, hoveredId, connectedToHover, view) {
+function drawNodes(context, simNodes, selectedId, hoveredId, connectedToHover, view, showNodeLabels) {
   context.globalAlpha = 1;
   context.font = `${14 / view.scale}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
   context.textAlign = "center";
@@ -118,8 +186,10 @@ function drawNodes(context, simNodes, selectedId, hoveredId, connectedToHover, v
     context.fillStyle = isSelected ? "#f3f3f6" : nodeColor;
     context.fill();
 
-    context.fillStyle = isSelected ? "#eeeeef" : "#c9c9cf";
-    context.fillText(node.label, node.x, node.y + 10 / view.scale);
+    if (showNodeLabels) {
+      context.fillStyle = isSelected ? "#eeeeef" : "#c9c9cf";
+      context.fillText(node.label, node.x, node.y + 10 / view.scale);
+    }
   }
 }
 
@@ -132,6 +202,8 @@ export function drawGraphCanvas({
   selectedId,
   hoveredId,
   clusterByType,
+  showNodeLabels = true,
+  pulseTime = 0,
 }) {
   const simNodes = [...sim.nodes.values()];
   const connectedToHover = getConnectedToHover(hoveredId, sim.links);
@@ -147,8 +219,8 @@ export function drawGraphCanvas({
     drawTypeClusters(context, simNodes, view);
   }
 
-  drawLinks(context, sim, hoveredId, connectedToHover, view);
-  drawNodes(context, simNodes, selectedId, hoveredId, connectedToHover, view);
+  drawLinks(context, sim, hoveredId, connectedToHover, view, pulseTime);
+  drawNodes(context, simNodes, selectedId, hoveredId, connectedToHover, view, showNodeLabels);
 
   context.restore();
   context.globalAlpha = 1;

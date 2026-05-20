@@ -1,0 +1,5 @@
+
+> dev:api
+> node server/index.js
+
+API listening on http://127.0.0.1:5180

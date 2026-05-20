@@ -1,8 +1,27 @@
-import React, { useEffect, useMemo, useState, useTransition } from "react";
+import React, { useEffect, useState, useTransition } from "react";
+import AgentChatPanel from "./AgentChatPanel";
+import AuthPanel from "./AuthPanel";
+import GeneratingGraphOverlay from "./GeneratingGraphOverlay";
 import GraphCanvas from "./GraphCanvas";
-import { createNode, deleteNode, fetchGraph, requestJson, setNodeAcquired, updateNode } from "./graphApi";
+import GraphTopControls from "./GraphTopControls";
+import {
+  clearGraph,
+  createNode,
+  deleteNode,
+  fetchCurrentUser,
+  fetchGraph,
+  generateGraphWithAgent,
+  login,
+  logout,
+  requestJson,
+  register,
+  restoreGraphBackup,
+  setNodeAcquired,
+  updateNode,
+} from "./graphApi";
 import { fallbackLinks, fallbackNodes } from "./fallbackGraph";
-import { getMissingRequirements, getNextPosition, getNodeStatus } from "./graphUtils";
+import { getNextPosition } from "./graphUtils";
+import { useVisibleGraph } from "./useVisibleGraph";
 
 const emptyForm = {
   label: "",
@@ -24,115 +43,43 @@ export default function InteractiveKnowledgeGraphDemo() {
   const [error, setError] = useState("");
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isIsolated, setIsIsolated] = useState(false);
+  const [isAgentGenerating, setIsAgentGenerating] = useState(false);
   const [selectedFilterLabels, setSelectedFilterLabels] = useState([]);
   const [form, setForm] = useState(emptyForm);
+  const [user, setUser] = useState(null);
+  const [isAuthLoading, setIsAuthLoading] = useState(true);
   const [, startTransition] = useTransition();
 
   useEffect(() => {
     let active = true;
 
-    fetchGraph()
-      .then((data) => {
+    fetchCurrentUser()
+      .then(async (session) => {
         if (!active) return;
+        setUser(session.user);
+        if (!session.user) return;
+        const data = await fetchGraph();
         startTransition(() => {
           setGraph(data);
           setSelectedId((current) => (data.nodes.some((node) => node.id === current) ? current : null));
         });
       })
-      .catch((apiError) => setError(apiError.message));
+      .catch((apiError) => setError(apiError.message))
+      .finally(() => {
+        if (active) setIsAuthLoading(false);
+      });
 
     return () => {
       active = false;
     };
   }, []);
 
-  const owned = useMemo(
-    () => new Set(graph.nodes.filter((node) => node.acquired).map((node) => node.id)),
-    [graph.nodes],
-  );
-
-  const nodes = useMemo(
-    () =>
-      graph.nodes.map((node) => ({
-        ...node,
-        status: getNodeStatus(node, owned),
-        missing: getMissingRequirements(node, owned),
-      })),
-    [graph.nodes, owned],
-  );
-
-  const nodeById = useMemo(
-    () => Object.fromEntries(nodes.map((node) => [node.id, node])),
-    [nodes],
-  );
-  const selectedNode = selectedId == null ? null : nodeById[selectedId];
-
-  const allLabels = useMemo(() => {
-    const labels = new Set();
-    for (const node of nodes) {
-      for (const detail of node.details || []) {
-        const label = String(detail).trim();
-        if (label) labels.add(label);
-      }
-    }
-    return [...labels].sort((a, b) => a.localeCompare(b));
-  }, [nodes]);
-
-  const isolatedIds = useMemo(() => {
-    if (!isIsolated || selectedId == null) return null;
-
-    const ids = new Set([selectedId]);
-    const queue = [selectedId];
-    const adjacency = new Map();
-
-    for (const link of graph.links) {
-      if (!adjacency.has(link.source)) adjacency.set(link.source, new Set());
-      if (!adjacency.has(link.target)) adjacency.set(link.target, new Set());
-      adjacency.get(link.source).add(link.target);
-      adjacency.get(link.target).add(link.source);
-    }
-
-    while (queue.length) {
-      const currentId = queue.shift();
-      for (const connectedId of adjacency.get(currentId) || []) {
-        if (ids.has(connectedId)) continue;
-        ids.add(connectedId);
-        queue.push(connectedId);
-      }
-    }
-
-    return ids;
-  }, [graph.links, isIsolated, selectedId]);
-
-  const labelFilteredIds = useMemo(() => {
-    if (!selectedFilterLabels.length) return null;
-    const selectedLabels = new Set(selectedFilterLabels);
-    return new Set(
-      nodes
-        .filter((node) =>
-          (node.details || []).some((detail) => selectedLabels.has(String(detail).trim())),
-        )
-        .map((node) => node.id),
-    );
-  }, [nodes, selectedFilterLabels]);
-
-  const visibleNodes = useMemo(
-    () =>
-      nodes.filter((node) => {
-        if (isolatedIds && !isolatedIds.has(node.id)) return false;
-        if (labelFilteredIds && !labelFilteredIds.has(node.id)) return false;
-        return true;
-      }),
-    [isolatedIds, labelFilteredIds, nodes],
-  );
-
-  const visibleLinks = useMemo(
-    () => {
-      const visibleIds = new Set(visibleNodes.map((node) => node.id));
-      return graph.links.filter((link) => visibleIds.has(link.source) && visibleIds.has(link.target));
-    },
-    [graph.links, visibleNodes],
-  );
+  const { allLabels, nodes, owned, selectedNode, visibleLinks, visibleNodes } = useVisibleGraph({
+    graph,
+    selectedFilterLabels,
+    selectedId,
+    isIsolated,
+  });
 
   useEffect(() => {
     function handleKeyDown(event) {
@@ -380,6 +327,102 @@ export default function InteractiveKnowledgeGraphDemo() {
     }
   }
 
+  async function handleAgentGenerate(message) {
+    setError("");
+    setIsAgentGenerating(true);
+    try {
+      const data = await generateGraphWithAgent(message);
+      startTransition(() => {
+        setGraph(data.graph);
+        const newestNode = data.graph.nodes[data.graph.nodes.length - 1];
+        setSelectedId(newestNode?.id ?? null);
+      });
+      return data;
+    } finally {
+      setIsAgentGenerating(false);
+    }
+  }
+
+  async function handleClearGraph() {
+    if (!window.confirm("Clear all graph nodes? You can restore the saved backup after this.")) return;
+
+    setError("");
+    try {
+      const data = await clearGraph();
+      startTransition(() => {
+        setGraph(data);
+        setSelectedId(null);
+        setHoveredId(null);
+        setIsIsolated(false);
+        setSelectedFilterLabels([]);
+      });
+    } catch (apiError) {
+      setError(apiError.message);
+    }
+  }
+
+  async function handleRestoreGraph() {
+    if (!window.confirm("Restore the saved initial graph backup? This replaces the current graph.")) return;
+
+    setError("");
+    try {
+      const data = await restoreGraphBackup();
+      startTransition(() => {
+        setGraph(data);
+        setSelectedId(null);
+        setHoveredId(null);
+        setIsIsolated(false);
+        setSelectedFilterLabels([]);
+      });
+    } catch (apiError) {
+      setError(apiError.message);
+    }
+  }
+
+  async function loadUserGraph(nextUser) {
+    setUser(nextUser);
+    const data = await fetchGraph();
+    startTransition(() => {
+      setGraph(data);
+      setSelectedId(null);
+      setHoveredId(null);
+      setIsIsolated(false);
+      setSelectedFilterLabels([]);
+    });
+  }
+
+  async function handleLogin(email, password) {
+    const data = await login(email, password);
+    await loadUserGraph(data.user);
+  }
+
+  async function handleRegister(email, password) {
+    const data = await register(email, password);
+    await loadUserGraph(data.user);
+  }
+
+  async function handleLogout() {
+    await logout();
+    setUser(null);
+    setGraph({ nodes: [], links: [], persistence: "logged-out" });
+    setSelectedId(null);
+    setHoveredId(null);
+    setIsIsolated(false);
+    setSelectedFilterLabels([]);
+  }
+
+  if (isAuthLoading) {
+    return (
+      <main className="grid h-screen w-screen place-items-center bg-[#1f1f1f] text-sm text-[#cfcfd4]">
+        Loading workspace...
+      </main>
+    );
+  }
+
+  if (!user) {
+    return <AuthPanel onLogin={handleLogin} onRegister={handleRegister} />;
+  }
+
   return (
     <main className="h-screen w-screen overflow-hidden bg-[#1f1f1f] text-[#dcddde]">
       {error && (
@@ -416,16 +459,18 @@ export default function InteractiveKnowledgeGraphDemo() {
         onToggleAcquired={handleToggleAcquired}
         onUpdateNode={handleUpdateNode}
       />
+      <AgentChatPanel onGenerate={handleAgentGenerate} />
+      {isAgentGenerating && <GeneratingGraphOverlay />}
       <div className="absolute bottom-2 right-3 z-40 rounded bg-[#292929]/95 px-2 py-1 text-xs text-[#b7b7bd]">
         {graph.links.length} backlinks&nbsp;&nbsp;{graph.nodes.length} notes&nbsp;&nbsp;0 words
       </div>
-      <button
-        type="button"
-        onClick={() => requestJson("/api/graph").then(setGraph).catch((apiError) => setError(apiError.message))}
-        className="absolute right-3 top-2 z-40 text-xs text-[#9a9aa0] transition hover:text-[#e7e7ea]"
-      >
-        refresh
-      </button>
+      <GraphTopControls
+        user={user}
+        onRefresh={() => requestJson("/api/graph").then(setGraph).catch((apiError) => setError(apiError.message))}
+        onClearGraph={handleClearGraph}
+        onRestoreGraph={handleRestoreGraph}
+        onLogout={handleLogout}
+      />
     </main>
   );
 }

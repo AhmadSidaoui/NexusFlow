@@ -45,6 +45,8 @@ export default function GraphCanvas({
   onUpdateNode,
 }) {
   const [clusterByType, setClusterByType] = useState(false);
+  const [showNodeLabels, setShowNodeLabels] = useState(true);
+  const [isLogoOpen, setIsLogoOpen] = useState(false);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editDraft, setEditDraft] = useState(createEmptyDraft);
@@ -55,6 +57,7 @@ export default function GraphCanvas({
     selectedId,
     hoveredId,
     clusterByType,
+    showNodeLabels,
     onHover,
     onNodeClick,
     onNodeMove,
@@ -73,6 +76,27 @@ export default function GraphCanvas({
   }
 
   useEffect(resetEditDraft, [selectedNode?.id]);
+
+  useEffect(() => {
+    function handleKeyDown(event) {
+      const activeElement = document.activeElement;
+      const isTyping =
+        activeElement?.tagName === "INPUT" ||
+        activeElement?.tagName === "TEXTAREA" ||
+        activeElement?.tagName === "SELECT" ||
+        activeElement?.isContentEditable;
+
+      if ((event.key === "h" || event.key === "H") && !isTyping) {
+        event.preventDefault();
+        setShowNodeLabels((current) => !current);
+      } else if (event.key === "Escape") {
+        setIsLogoOpen(false);
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
   return (
     <div
@@ -93,12 +117,32 @@ export default function GraphCanvas({
         canIsolate={canIsolate}
         hasActiveFilters={Boolean(selectedFilterLabels?.length)}
         isFilterOpen={isFilterOpen}
+        isLogoOpen={isLogoOpen}
         onToggleAdd={onToggleAdd}
         onToggleClusterByType={() => setClusterByType((current) => !current)}
         onToggleIsolate={onToggleIsolate}
         onToggleFilters={() => setIsFilterOpen((current) => !current)}
+        onToggleLogo={() => setIsLogoOpen((current) => !current)}
         onClearSelection={onClearSelection}
       />
+
+      {isLogoOpen && (
+        <button
+          type="button"
+          data-graph-ui
+          onClick={() => setIsLogoOpen(false)}
+          className="absolute inset-0 z-50 grid place-items-center bg-black/45 backdrop-blur-sm"
+          aria-label="Close logo preview"
+        >
+          <span className="grid h-48 w-48 place-items-center rounded-2xl border border-white/10 bg-[#202020]/95 shadow-2xl shadow-black/60">
+            <img
+              src="/logo.png"
+              alt="Project logo"
+              className="h-36 w-36 rounded-xl object-cover opacity-80 mix-blend-screen [filter:invert(1)_grayscale(1)_brightness(0.72)_contrast(1.28)]"
+            />
+          </span>
+        </button>
+      )}
 
       {isFilterOpen && (
         <LabelFilterPopover

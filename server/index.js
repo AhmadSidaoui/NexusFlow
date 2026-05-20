@@ -2,13 +2,27 @@ import "dotenv/config";
 import express from "express";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { generateGraphPlan } from "./agent.js";
 import {
+  buildClearSessionCookie,
+  buildSessionCookie,
+  createSession,
+  deleteSession,
+  getUserFromRequest,
+  registerUser,
+  requireAuth,
+  verifyUser,
+} from "./auth.js";
+import {
+  clearGraph,
   createNode,
+  createGeneratedGraph,
   deleteNode,
   getGraph,
   migrate,
   seedIfEmpty,
   setNodeAcquired,
+  restoreGraphFromBackup,
   updateNode,
 } from "./db.js";
 
@@ -26,10 +40,12 @@ app.use((request, response, next) => {
     process.env.CLIENT_ORIGIN,
   ].filter(Boolean));
   const origin = request.headers.origin;
+  const isLocalDevOrigin = /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin || "");
 
-  if (origin && allowedOrigins.has(origin)) {
+  if (origin && (allowedOrigins.has(origin) || isLocalDevOrigin)) {
     response.setHeader("Access-Control-Allow-Origin", origin);
     response.setHeader("Vary", "Origin");
+    response.setHeader("Access-Control-Allow-Credentials", "true");
   }
 
   response.setHeader("Access-Control-Allow-Methods", "GET,POST,PATCH,DELETE,OPTIONS");
@@ -52,9 +68,54 @@ app.get("/api/health", (_request, response) => {
   });
 });
 
-app.get("/api/graph", async (_request, response, next) => {
+app.get("/api/me", async (request, response, next) => {
   try {
-    response.json(await getGraph());
+    const user = await getUserFromRequest(request);
+    response.json({ user: user ? { id: user.id, email: user.email } : null });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/auth/register", async (request, response, next) => {
+  try {
+    const user = await registerUser(request.body?.email, request.body?.password);
+    const token = await createSession(user.id);
+    response.setHeader("Set-Cookie", buildSessionCookie(token));
+    response.status(201).json({ user });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/auth/login", async (request, response, next) => {
+  try {
+    const user = await verifyUser(request.body?.email, request.body?.password);
+    const token = await createSession(user.id);
+    response.setHeader("Set-Cookie", buildSessionCookie(token));
+    response.json({ user });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/auth/logout", async (request, response, next) => {
+  try {
+    await deleteSession(request.user?.sessionToken || (await getUserFromRequest(request))?.sessionToken);
+    response.setHeader("Set-Cookie", buildClearSessionCookie());
+    response.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.use("/api/graph", requireAuth);
+app.use("/api/nodes", requireAuth);
+app.use("/api/agent", requireAuth);
+
+app.get("/api/graph", async (request, response, next) => {
+  try {
+    response.json(await getGraph(request.user.id));
   } catch (error) {
     next(error);
   }
@@ -62,7 +123,37 @@ app.get("/api/graph", async (_request, response, next) => {
 
 app.post("/api/nodes", async (request, response, next) => {
   try {
-    response.status(201).json(await createNode(request.body));
+    response.status(201).json(await createNode(request.user.id, request.body));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/agent/generate-graph", async (request, response, next) => {
+  try {
+    const plan = await generateGraphPlan(request.body?.message);
+    const graph = await createGeneratedGraph(request.user.id, plan);
+    response.status(201).json({
+      reply: plan.reply,
+      generatedCount: plan.nodes.length,
+      graph,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete("/api/graph", async (request, response, next) => {
+  try {
+    response.json(await clearGraph(request.user.id));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/graph/restore", async (request, response, next) => {
+  try {
+    response.json(await restoreGraphFromBackup(request.user.id));
   } catch (error) {
     next(error);
   }
@@ -70,7 +161,7 @@ app.post("/api/nodes", async (request, response, next) => {
 
 app.patch("/api/nodes/:id/acquired", async (request, response, next) => {
   try {
-    response.json(await setNodeAcquired(request.params.id, request.body?.acquired));
+    response.json(await setNodeAcquired(request.user.id, request.params.id, request.body?.acquired));
   } catch (error) {
     next(error);
   }
@@ -78,7 +169,7 @@ app.patch("/api/nodes/:id/acquired", async (request, response, next) => {
 
 app.patch("/api/nodes/:id", async (request, response, next) => {
   try {
-    response.json(await updateNode(request.params.id, request.body));
+    response.json(await updateNode(request.user.id, request.params.id, request.body));
   } catch (error) {
     next(error);
   }
@@ -86,7 +177,7 @@ app.patch("/api/nodes/:id", async (request, response, next) => {
 
 app.delete("/api/nodes/:id", async (request, response, next) => {
   try {
-    response.json(await deleteNode(request.params.id));
+    response.json(await deleteNode(request.user.id, request.params.id));
   } catch (error) {
     next(error);
   }
