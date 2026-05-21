@@ -1,4 +1,4 @@
-import { Send, Sparkles } from "lucide-react";
+import { ChevronDown, ChevronUp, Send, Sparkles } from "lucide-react";
 import { useState } from "react";
 
 const starterMessages = [
@@ -13,6 +13,7 @@ export default function AgentChatPanel({ onGenerate }) {
   const [messages, setMessages] = useState(starterMessages);
   const [draft, setDraft] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isCollapsed, setIsCollapsed] = useState(false);
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -46,16 +47,42 @@ export default function AgentChatPanel({ onGenerate }) {
     }
   }
 
+  if (isCollapsed) {
+    return (
+      <button
+        type="button"
+        data-graph-ui
+        onClick={() => setIsCollapsed(false)}
+        className="absolute bottom-10 left-3 z-40 flex h-11 max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-lg border border-white/10 bg-[#232323]/95 px-3 text-sm text-[#ececf0] shadow-2xl shadow-black/45 backdrop-blur transition hover:border-[#7dd3fc]/40 hover:bg-[#2b2b2f]"
+        aria-expanded="false"
+        aria-label="Open Graph Agent chat"
+      >
+        <Sparkles className="h-4 w-4 text-[#7dd3fc]" />
+        <span>Graph Agent</span>
+        <ChevronUp className="h-4 w-4 text-[#aaaab1]" />
+      </button>
+    );
+  }
+
   return (
     <section
       data-graph-ui
       className="absolute bottom-10 left-3 z-40 flex max-h-[390px] w-[360px] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-lg border border-white/10 bg-[#232323]/95 shadow-2xl shadow-black/45 backdrop-blur"
       onPointerDown={(event) => event.stopPropagation()}
       onWheel={(event) => event.stopPropagation()}
+      aria-expanded="true"
     >
       <div className="flex items-center gap-2 border-b border-white/10 px-3 py-2 text-sm text-[#ececf0]">
         <Sparkles className="h-4 w-4 text-[#7dd3fc]" />
-        <span>Graph Agent</span>
+        <span className="flex-1">Graph Agent</span>
+        <button
+          type="button"
+          onClick={() => setIsCollapsed(true)}
+          className="grid h-7 w-7 place-items-center rounded text-[#aaaab1] transition hover:bg-[#333] hover:text-[#f0f0f2]"
+          aria-label="Collapse Graph Agent chat"
+        >
+          <ChevronDown className="h-4 w-4" />
+        </button>
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 py-3 text-xs">
